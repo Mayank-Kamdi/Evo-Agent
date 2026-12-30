@@ -458,6 +458,14 @@ class EvolveHelper:
         # Hypothesis only injected from iteration 2 onwards.
         # Iteration 1 has no seed selection — the init harness IS the start.
         is_iter1 = self.agent.iteration == 1
+        negative_feedback = ""
+        kg = getattr(self.agent, "_knowledge_graph", None)
+        if kg is not None and hasattr(kg, "render_negative_feedback_for_prompt"):
+            try:
+                negative_feedback = kg.render_negative_feedback_for_prompt()
+            except Exception:
+                negative_feedback = ""
+
         prompt = get_iteration_begin_prompt(
             iteration=self.agent.iteration,
             state_summary=state_summary,
@@ -466,6 +474,7 @@ class EvolveHelper:
             init_experience=init_experience,
             seed_hypothesis=seed_hypothesis if not is_iter1 else "",
             hypotheses=getattr(self, '_seed_hypotheses', []) if not is_iter1 else [],
+            negative_feedback=negative_feedback,
         )
 
         # Prepend goal (moved from system prompt) so it's the opening section
@@ -778,6 +787,50 @@ class EvolveHelper:
                 agent.evolution_tracker._save_metadata()
         except Exception as e:
             self._log(f"  Warning: failed to record init seed reward: {e}")
+
+        # Seed incumbent baseline metrics for RegressionValidationGate + FeedbackReliabilityEstimator
+        try:
+            if getattr(agent, "_reliability_estimator", None) is not None and isinstance(metrics, dict):
+                init_hash = agent.git_controller.get_current_commit() or ""
+                code_hash_disk = agent.action_executor._compute_code_hash()
+                evidence, rel_res = agent._reliability_estimator.evaluate_metrics(
+                    metrics=metrics,
+                    code_hash=code_hash_disk,
+                    disk_code_hash=code_hash_disk,
+                    iteration=0,
+                    evaluate_seq=0,
+                    eval_mode="dev",
+                )
+                metrics["reliability"] = rel_res.to_dict()
+                agent._incumbent_hash = init_hash
+                agent._incumbent_metrics = {
+                    "reward": reward,
+                    "execution_errors": metrics.get("execution_errors", 0),
+                    "total_tasks": metrics.get("total_tasks", len(metrics.get("task_results", []))),
+                    "task_results": [
+                        {
+                            "task_id": r.get("task_id"),
+                            "success": bool(r.get("success", False)),
+                            "metadata": {
+                                k: v for k, v in (r.get("metadata") or {}).items()
+                                if k != "api_messages"
+                            },
+                        }
+                        for r in metrics.get("task_results", [])
+                        if isinstance(r, dict)
+                    ],
+                }
+                ev_logger = getattr(agent, "_evidence_logger", None)
+                if ev_logger is not None:
+                    ev_logger.log_event("reliability_check", {
+                        "iteration": 0,
+                        "evaluate_seq": 0,
+                        "eval_mode": "dev",
+                        "code_hash": code_hash_disk[:12],
+                        **rel_res.to_dict(),
+                    })
+        except Exception as e:
+            self._log(f"  Warning: failed to record init reliability baseline: {e}")
 
         self._log(f"  Init harness dev reward: {fmt_reward(reward)}")
         return experience or None
@@ -1981,6 +2034,7 @@ class EvolveHelper:
 
         # ── Commit each version ──────────────────────────────────────
         pool_commits_created: List[str] = []
+        committed_source_hashes: List[str] = []
         pool_entries: List[Dict[str, Any]] = []
         first_new_commit = None
 
@@ -1998,6 +2052,16 @@ class EvolveHelper:
             except Exception as e:
                 self._log(f"Warning: KG pre-commit save failed: {e}")
 
+        reg_gate = getattr(agent, "_regression_gate", None)
+        ev_logger = getattr(agent, "_evidence_logger", None)
+        rel_estimator = getattr(agent, "_reliability_estimator", None)
+        cfg = getattr(agent, "config", None)
+        gate_enabled = bool(getattr(cfg, "regression_gate_enabled", True)) and reg_gate is not None
+        incumbent_metrics = getattr(agent, "_incumbent_metrics", None)
+        incumbent_hash = getattr(agent, "_incumbent_hash", "") or parent_commit or ""
+        hash_metrics_map = getattr(agent.state, "eval_metrics_by_hash", {}) or {}
+        vetoed_candidates: List[str] = []
+
         for idx, ch in enumerate(deduped_hashes):
             # Restore code snapshot for this version
             self._log(
@@ -2011,6 +2075,110 @@ class EvolveHelper:
 
             if bootstrap_backup is not None:
                 self._restore_bootstrap(bootstrap_path, bootstrap_backup)
+
+            # Align reward early so reliability/gate check knows score & errors
+            aligned_reward, committed_eval_mode, committed_exec_errors = (
+                self._align_reward_with_committed_code(ch)
+            )
+            if aligned_reward is None:
+                aligned_reward = agent.state.reward
+                committed_eval_mode = "dev"
+                last_metrics = agent.state.last_evaluation_metrics
+                committed_exec_errors = agent.action_executor._extract_execution_errors(
+                    last_metrics
+                ) if last_metrics else 0
+            aligned_scalar = reward_to_scalar(aligned_reward)
+
+            cand_metrics = hash_metrics_map.get(ch)
+            cand_rel_score = None
+            if isinstance(cand_metrics, dict) and isinstance(cand_metrics.get("reliability"), dict):
+                cand_rel_score = cand_metrics["reliability"].get("reliability_score")
+
+            # ── Regression-Aware Paired Validation Gate ──────────────
+            gate_accepted = True
+            gate_reason = ""
+            if gate_enabled and (incumbent_metrics is not None or committed_exec_errors > 0):
+                def _paired_eval_cb(shared_task_ids):
+                    evaluator = getattr(agent, "external_evaluator", None)
+                    if evaluator is None:
+                        return None
+                    try:
+                        _r, _m = evaluator(
+                            agent, None, [], None,
+                            evaluate_seq=getattr(agent.action_executor, "_evaluate_count", 0),
+                            iteration=agent.iteration,
+                            eval_mode="dev",
+                            task_ids=shared_task_ids,
+                        )
+                        return _m if isinstance(_m, dict) else None
+                    except Exception:
+                        return None
+
+                eff_cand_metrics = cand_metrics or {
+                    "reward": aligned_reward,
+                    "execution_errors": committed_exec_errors,
+                    "task_results": [],
+                }
+                reg_res = reg_gate.validate_candidate(
+                    candidate_metrics=eff_cand_metrics,
+                    incumbent_metrics=incumbent_metrics,
+                    candidate_hash=ch,
+                    incumbent_hash=incumbent_hash,
+                    paired_evaluator=_paired_eval_cb if cand_metrics is not None else None,
+                    lcb_zscore=float(getattr(cfg, "lcb_zscore", 0.5)),
+                )
+                gate_accepted = reg_res.accepted
+                gate_reason = reg_res.reason
+                if rel_estimator is not None and cand_rel_score is not None:
+                    rel_estimator.update_calibration(
+                        float(cand_rel_score),
+                        1.0 if reg_res.accepted else 0.0,
+                    )
+                if ev_logger is not None:
+                    ev_logger.log_event("regression_gate", {
+                        "iteration": agent.iteration,
+                        **reg_res.to_dict(),
+                    })
+                if not gate_accepted:
+                    vetoed_candidates.append(ch)
+                    self._log(
+                        f"  [{idx+1}/{total}] ✗ VETOED by Regression Gate ({ch[:7]}): {gate_reason}"
+                    )
+                    if ev_logger is not None:
+                        ev_logger.log_event("rollback", {
+                            "iteration": agent.iteration,
+                            "vetoed_hash": ch[:12],
+                            "restored_incumbent": incumbent_hash[:12],
+                            "reason": gate_reason,
+                        })
+                    if kg is not None and hasattr(kg, "record_negative_feedback"):
+                        kg_files = _lookup_modified_files_for_hash(
+                            agent.state.evaluation_snapshots, ch
+                        ) or list(agent.action_executor._modified_files)
+                        kg.record_negative_feedback(
+                            iteration=agent.iteration,
+                            pattern=", ".join(kg_files[:5]) or ch[:12],
+                            category="regression_veto",
+                            reason=gate_reason,
+                            code_hash=ch,
+                            reward=aligned_scalar,
+                            skip_save=True,
+                        )
+                    # Record veto rationale in BOOTSTRAP.md backup so it survives rollback
+                    if hasattr(agent.action_executor, "lesson") and bootstrap_backup is not None:
+                        veto_note = (
+                            f"[Regression Gate Veto] Rejected {ch[:7]} ({gate_reason}); "
+                            f"rolled back to incumbent {incumbent_hash[:7]}."
+                        )
+                        try:
+                            res_lesson = agent.action_executor.lesson(
+                                lesson=veto_note, confidence=0.85, iteration=agent.iteration
+                            )
+                            if not str(res_lesson).startswith("Error"):
+                                bootstrap_path, bootstrap_backup = self._backup_bootstrap(agent.agent_code_dir)
+                        except Exception:
+                            pass
+                    continue
 
             # Stage everything
             agent.git_controller._run_git_command(["add", "-A"])
@@ -2030,19 +2198,6 @@ class EvolveHelper:
                 agent.git_controller._run_git_command(
                     ["reset", "--soft", parent_commit]
                 )
-
-            # Align reward
-            aligned_reward, committed_eval_mode, committed_exec_errors = (
-                self._align_reward_with_committed_code(ch)
-            )
-            if aligned_reward is None:
-                aligned_reward = agent.state.reward
-                committed_eval_mode = "dev"
-                last_metrics = agent.state.last_evaluation_metrics
-                committed_exec_errors = agent.action_executor._extract_execution_errors(
-                    last_metrics
-                ) if last_metrics else 0
-            aligned_scalar = reward_to_scalar(aligned_reward)
 
             # Create commit
             pool_label = f" pool={idx+1}/{total}" if total > 1 else ""
@@ -2064,6 +2219,14 @@ class EvolveHelper:
                 if first_new_commit is None:
                     first_new_commit = new_commit
                 pool_commits_created.append(new_commit)
+                committed_source_hashes.append(ch)
+                if cand_metrics is not None:
+                    prev_scalar = reward_to_scalar(
+                        incumbent_metrics.get("reward") if isinstance(incumbent_metrics, dict) else None
+                    )
+                    if incumbent_metrics is None or aligned_scalar >= prev_scalar:
+                        agent._incumbent_metrics = cand_metrics
+                        agent._incumbent_hash = new_commit
 
                 # Tag as pool entry
                 agent.git_controller._run_git_command(
@@ -2103,6 +2266,17 @@ class EvolveHelper:
                         _kg_modified = _lookup_modified_files_for_hash(
                             agent.state.evaluation_snapshots, ch
                         ) or list(agent.action_executor._modified_files)
+                        from .knowledge_graph import classify_failure_attribution
+                        _rel_info = cand_metrics.get("reliability", {}) if isinstance(cand_metrics, dict) else {}
+                        _fail_cat, _ = classify_failure_attribution(
+                            execution_errors=committed_exec_errors,
+                            summary_text=_kg_summary or "",
+                            reliability_score=cand_rel_score,
+                            completeness=_rel_info.get("completeness"),
+                            variance_flag=bool(_rel_info.get("variance_flag", False)),
+                            gate_accepted=gate_accepted,
+                            reward=aligned_scalar,
+                        )
                         agent._knowledge_graph.add_node(
                             iteration=agent.iteration,
                             git_hash=new_commit,
@@ -2114,6 +2288,9 @@ class EvolveHelper:
                             change_tags=_kg_tags,
                             is_meta=False,
                             skip_save=True,  # batch: save once after loop
+                            failure_category=_fail_cat,
+                            reliability_score=cand_rel_score,
+                            gate_status="accepted" if gate_accepted else "rejected_regression",
                         )
                     except Exception as e:
                         self._log(f"Warning: KG add_node failed: {e}")
@@ -2121,6 +2298,26 @@ class EvolveHelper:
                 self._log(f"  [{idx+1}/{total}] ✓ {new_commit[:7]} (reward={aligned_scalar:.4f})")
             else:
                 self._log(f"  [{idx+1}/{total}] ✗ Commit failed")
+
+        # If all candidates were vetoed by the regression gate, roll back cleanly to parent_commit
+        if vetoed_candidates and not pool_commits_created and parent_commit:
+            try:
+                agent.git_controller._run_git_command(
+                    ["reset", "--hard", parent_commit], check=False
+                )
+                if bootstrap_backup is not None:
+                    self._restore_bootstrap(bootstrap_path, bootstrap_backup)
+                self._log(
+                    f"  All {len(vetoed_candidates)} candidate(s) vetoed — rolled back working tree to incumbent {parent_commit[:7]}"
+                )
+            except Exception as e:
+                self._log(f"  Warning: rollback reset failed: {e}")
+
+        if getattr(agent, "_knowledge_graph", None) and vetoed_candidates and not pool_commits_created:
+            try:
+                agent._knowledge_graph.save()
+            except Exception as e:
+                self._log(f"Warning: KG veto save failed: {e}")
 
         # Record the iteration ONCE (one record, parallel-list pool entries)
         if pool_entries:
@@ -2180,8 +2377,8 @@ class EvolveHelper:
         # the agent's intent. (seed-selection's reset --hard overwrites this
         # before the next iteration, so it does not affect the next seed;
         # it exists to inform meta-evolution.)
-        if pool_commits_created and deduped_hashes:
-            first_hash = deduped_hashes[0]
+        if pool_commits_created and committed_source_hashes:
+            first_hash = committed_source_hashes[0]
             if first_hash != agent.action_executor._compute_code_hash():
                 self._restore_code_snapshot(first_hash)
             self._log(f"  Restored first pool version {first_hash[:7]} to working tree "

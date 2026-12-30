@@ -69,6 +69,7 @@ def get_iteration_begin_prompt(
     init_experience: str = "",
     seed_hypothesis: str = "",
     hypotheses: list = None,
+    negative_feedback: str = "",
 ) -> str:
     """First (and only) user prompt for an iteration's react loop.
 
@@ -156,6 +157,8 @@ def get_iteration_begin_prompt(
             f"`lesson(lesson=..., confidence=...)` so they survive context reset into iteration 2+."
         )
 
+    neg_section = f"\n\n{negative_feedback.strip()}" if (negative_feedback or "").strip() else ""
+
     return (
         f"## Iteration {iteration} — begin\n"
         f"Improve the harness to maximize reward. Environment, git status, code "
@@ -163,7 +166,8 @@ def get_iteration_begin_prompt(
         f"**Baseline:** {baseline_line}  |  **Reward:** {reward_display}  |  "
         f"**Steps:** {steps_taken}/{max_steps}"
         f"{experience_section}"
-        f"{hypothesis_section}\n\n"
+        f"{hypothesis_section}"
+        f"{neg_section}\n\n"
         f"Use `read_file(\"{repo_path}/plan.md\")` to read your current iteration "
         f"plan/progress (the seed hypothesis is already written there), and "
         f"`read_file(\"{repo_path}/BOOTSTRAP.md\")` for the accumulated cross-iteration "

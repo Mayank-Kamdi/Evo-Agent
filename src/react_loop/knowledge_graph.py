@@ -20,7 +20,63 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, asdict
-from typing import Any, Callable, Dict, List, Optional
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+
+FAILURE_CATEGORIES = frozenset({
+    "none",
+    "env_timeout",
+    "context_limit",
+    "harness_syntax_or_crash",
+    "regression_veto",
+    "incomplete_telemetry",
+    "high_variance",
+    "strategy_stagnation",
+})
+
+
+def classify_failure_attribution(
+    *,
+    execution_errors: int = 0,
+    error_text: str = "",
+    summary_text: str = "",
+    reliability_score: Optional[float] = None,
+    completeness: Optional[float] = None,
+    variance_flag: bool = False,
+    gate_accepted: bool = True,
+    reward: float = 0.0,
+) -> Tuple[str, str]:
+    """Disentangle failure root causes across runtime crashes, env limits, and strategy stagnation."""
+    combined = f"{error_text or ''}\n{summary_text or ''}".lower()
+
+    if execution_errors > 0 or any(
+        kw in combined for kw in (
+            "syntaxerror", "nameerror", "importerror", "modulenotfounderror",
+            "typeerror", "attributeerror", "recursionerror", "traceback (most recent",
+        )
+    ):
+        return "harness_syntax_or_crash", "Harness raised syntax or runtime exception during evaluation."
+
+    if any(kw in combined for kw in ("timed out", "timeout", "time limit")):
+        return "env_timeout", "Episode or worker execution exceeded timeout budget."
+
+    if any(kw in combined for kw in ("context_length", "context limit", "maximum context", "token limit")):
+        return "context_limit", "Context window or token budget exceeded during step execution."
+
+    if not gate_accepted:
+        return "regression_veto", "Candidate regressed against incumbent on paired validation tasks."
+
+    if completeness is not None and completeness < 0.95:
+        return "incomplete_telemetry", f"Evaluation telemetry incomplete (completeness={completeness:.3f})."
+
+    if variance_flag:
+        return "high_variance", "High episode-level variance detected across repeated runs."
+
+    if reward <= 0.0 and (reliability_score is None or reliability_score >= 0.7):
+        return "strategy_stagnation", "Zero progression achieved despite clean runtime execution."
+
+    return "none", ""
 
 
 @dataclass
@@ -35,6 +91,10 @@ class KGNode:
     modified_files: List[str] = field(default_factory=list)
     change_tags: List[str] = field(default_factory=list)
     is_meta: bool = False   # commit_iteration is evolve-only; defaults to False
+    failure_category: str = "none"
+    reliability_score: Optional[float] = None
+    gate_status: str = "accepted"
+    refuted_patterns: List[str] = field(default_factory=list)
 
     def short(self) -> str:
         return self.git_hash[:7] if self.git_hash else self.node_id[:7]
@@ -44,6 +104,7 @@ class KGNode:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "KGNode":
+        rel = data.get("reliability_score")
         return cls(
             node_id=data.get("node_id", ""),
             iteration=int(data.get("iteration", 0)),
@@ -54,6 +115,10 @@ class KGNode:
             modified_files=list(data.get("modified_files", [])),
             change_tags=list(data.get("change_tags", [])),
             is_meta=bool(data.get("is_meta", False)),
+            failure_category=str(data.get("failure_category", "none")),
+            reliability_score=float(rel) if rel is not None else None,
+            gate_status=str(data.get("gate_status", "accepted")),
+            refuted_patterns=list(data.get("refuted_patterns", [])),
         )
 
 
@@ -130,6 +195,7 @@ class EvolutionKnowledgeGraph:
             "lineage_count": 0,
             "correlation_count": 0,
             "pruned": [],   # Summaries of pruned nodes (cap_and_aggregate)
+            "refuted_patterns": [],  # Failure-attributed negative feedback records
         }
 
     # -----------------------------------------------------------------
@@ -148,6 +214,10 @@ class EvolutionKnowledgeGraph:
         change_tags: Optional[List[str]] = None,
         is_meta: bool = False,
         skip_save: bool = False,
+        failure_category: str = "none",
+        reliability_score: Optional[float] = None,
+        gate_status: str = "accepted",
+        refuted_patterns: Optional[List[str]] = None,
     ) -> Optional[str]:
         """
         Add a node and build its relationship to the existing graph (one edge per pair).
@@ -177,6 +247,10 @@ class EvolutionKnowledgeGraph:
             modified_files=list(modified_files or []),
             change_tags=list(change_tags or []),
             is_meta=is_meta,
+            failure_category=failure_category or "none",
+            reliability_score=reliability_score,
+            gate_status=gate_status or "accepted",
+            refuted_patterns=list(refuted_patterns or []),
         )
         self.nodes[git_hash] = node
         self.meta["last_node_iteration"] = max(
@@ -732,6 +806,114 @@ Analyze the similarities and differences between A and B."""
         self.meta["pruned"] = self.meta["pruned"][-50:]
 
     # -----------------------------------------------------------------
+    # Failure-Attributed Negative Feedback & Refutation Queries
+    # -----------------------------------------------------------------
+
+    def record_negative_feedback(
+        self,
+        iteration: int,
+        pattern: str,
+        category: str = "regression_veto",
+        reason: str = "",
+        code_hash: str = "",
+        reward: float = 0.0,
+        skip_save: bool = False,
+    ) -> Dict[str, Any]:
+        """Record a refuted modification pattern / failure attribution for future pruning."""
+        cat = category if category in FAILURE_CATEGORIES else "strategy_stagnation"
+        entry = {
+            "iteration": int(iteration),
+            "pattern": (pattern or "").strip(),
+            "category": cat,
+            "reason": (reason or "").strip()[:300],
+            "code_hash": (code_hash or "")[:12],
+            "reward": round(float(reward or 0.0), 4),
+            "timestamp": datetime.now().isoformat(),
+        }
+        refuted = self.meta.setdefault("refuted_patterns", [])
+        refuted.append(entry)
+        self.meta["refuted_patterns"] = refuted[-100:]
+
+        if code_hash and code_hash in self.nodes:
+            node = self.nodes[code_hash]
+            node.failure_category = cat
+            if cat == "regression_veto":
+                node.gate_status = "rejected_regression"
+            if entry["pattern"] and entry["pattern"] not in node.refuted_patterns:
+                node.refuted_patterns.append(entry["pattern"])
+
+        if not skip_save:
+            try:
+                self.save()
+            except Exception as e:
+                self._log(f"  KG: save after negative feedback failed: {e}")
+        return entry
+
+    def query_refuted(self, pattern: str) -> List[Dict[str, Any]]:
+        """Query refuted patterns / failed trajectories matching a pattern substring."""
+        needle = (pattern or "").strip().lower()
+        refuted = self.meta.get("refuted_patterns", []) or []
+        if not needle:
+            return list(refuted)
+        matches = []
+        for entry in refuted:
+            haystack = " ".join([
+                str(entry.get("pattern", "")),
+                str(entry.get("category", "")),
+                str(entry.get("reason", "")),
+            ]).lower()
+            if needle in haystack:
+                matches.append(entry)
+        return matches
+
+    def render_negative_feedback_for_prompt(self, token_budget: int = 1200) -> str:
+        """Render attributed failure constraints and refuted patterns for prompt injection."""
+        refuted = self.meta.get("refuted_patterns", []) or []
+        failed_nodes = [
+            n for n in sorted(self.nodes.values(), key=lambda x: x.iteration, reverse=True)
+            if n.failure_category not in ("none", "") or n.gate_status != "accepted"
+        ]
+        if not refuted and not failed_nodes:
+            return ""
+
+        lines = [
+            "## Negative Feedback & Refuted Patterns (from Knowledge Graph)",
+            "",
+            "Avoid repeating previously refuted patterns or regressions:",
+        ]
+        remaining = token_budget
+        seen = set()
+
+        for entry in reversed(refuted[-10:]):
+            pat = entry.get("pattern") or entry.get("code_hash") or "candidate"
+            cat = entry.get("category", "unknown")
+            reason = entry.get("reason", "")
+            key = (pat, cat, reason[:60])
+            if key in seen:
+                continue
+            seen.add(key)
+            line = f"- [Iter {entry.get('iteration', '?')} | {cat}] `{pat}`: {reason}"
+            if len(line) > remaining:
+                break
+            lines.append(line)
+            remaining -= len(line)
+
+        for node in failed_nodes[:5]:
+            if remaining <= 0:
+                break
+            summ = (node.summary_text or "").replace("\n", " ").strip()[:160]
+            line = (
+                f"- [Node `{node.short()}` iter={node.iteration} | {node.failure_category} | "
+                f"gate={node.gate_status}] reward={node.reward:.4f}: {summ}"
+            )
+            if len(line) > remaining:
+                break
+            lines.append(line)
+            remaining -= len(line)
+
+        return "\n".join(lines) if len(lines) > 3 else ""
+
+    # -----------------------------------------------------------------
     # Prompt rendering (a condensed subset, fed to the LLM)
     # -----------------------------------------------------------------
 
@@ -753,15 +935,22 @@ Analyze the similarities and differences between A and B."""
             f"### Evolution Knowledge Graph "
             f"({len(self.nodes)} nodes, {total_edges} edges — full data in the JSON file)",
             "",
-            "| id | iter | reward | mode | summary |",
-            "|----|------|--------|------|---------|",
+            "| id | iter | reward | mode | gate | failure | summary |",
+            "|----|------|--------|------|------|---------|---------|",
         ]
         ordered = sorted(self.nodes.values(), key=lambda n: n.iteration, reverse=True)
         if focus_id and focus_id in self.nodes:
             ordered = [self.nodes[focus_id]] + [n for n in ordered if n.node_id != focus_id]
         for n in ordered:
             summ = (n.summary_text or "").strip().replace("\n", " ").replace("|", "/")
-            lines.append(f"| {n.short()} | {n.iteration} | {n.reward:.4f} | {n.eval_mode} | {summ} |")
+            lines.append(
+                f"| {n.short()} | {n.iteration} | {n.reward:.4f} | {n.eval_mode} | "
+                f"{n.gate_status} | {n.failure_category} | {summ} |"
+            )
+        neg_block = self.render_negative_feedback_for_prompt(token_budget=800)
+        if neg_block:
+            lines.append("")
+            lines.append(neg_block)
         lines.append("")
         lines.append(path_line)
         lines.append(

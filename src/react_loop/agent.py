@@ -136,6 +136,17 @@ class GodelAgentConfig:
     meta_evolve_kg_max_nodes: int = 100        # Upper bound on graph nodes (older low-value nodes are pruned when exceeded)
     meta_evolve_kg_concurrency: int = 2        # Concurrency for the LLM analysis that builds semantic edges
 
+    # Evo-Agent Reliability, Controller & Regression Gate extensions
+    reliability_enabled: bool = True
+    reliability_threshold: float = 0.70
+    reliability_defer_threshold: float = 0.45
+    reliability_completeness_threshold: float = 0.95
+    reliability_variance_threshold: float = 0.12
+    adaptive_rollout_enabled: bool = True
+    regression_gate_enabled: bool = True
+    regression_tolerance: float = 0.05
+    regression_min_improvement: float = 0.0
+
     evolve_exclude_tools: List[str] = field(default_factory=list)
 
     resume_from: Optional[dict] = None
@@ -247,6 +258,40 @@ class GodelAgent:
             except Exception as e:
                 self._log(f"Warning: knowledge graph init failed: {e}")
                 self._knowledge_graph = None
+
+        # Evo-Agent Reliability Estimator, Controller, Regression Gate, Evidence Logger
+        self._reliability_estimator = None
+        self._confidence_controller = None
+        self._regression_gate = None
+        self._evidence_logger = None
+        self._incumbent_hash: str = ""
+        self._incumbent_metrics: Optional[Dict[str, Any]] = None
+        if getattr(self.config, "reliability_enabled", True):
+            try:
+                from .reliability import (
+                    ConfidenceAwareController,
+                    EvidenceLogger,
+                    FeedbackReliabilityEstimator,
+                    RegressionValidationGate,
+                )
+                self._reliability_estimator = FeedbackReliabilityEstimator(
+                    reliability_threshold=getattr(self.config, "reliability_threshold", 0.70),
+                    defer_threshold=getattr(self.config, "reliability_defer_threshold", 0.45),
+                    completeness_threshold=getattr(self.config, "reliability_completeness_threshold", 0.95),
+                    variance_threshold=getattr(self.config, "reliability_variance_threshold", 0.12),
+                )
+                self._confidence_controller = ConfidenceAwareController(
+                    reliability_threshold=getattr(self.config, "reliability_threshold", 0.70),
+                    defer_threshold=getattr(self.config, "reliability_defer_threshold", 0.45),
+                    completeness_threshold=getattr(self.config, "reliability_completeness_threshold", 0.95),
+                )
+                self._regression_gate = RegressionValidationGate(
+                    regression_tolerance=getattr(self.config, "regression_tolerance", 0.05),
+                    min_improvement=getattr(self.config, "regression_min_improvement", 0.0),
+                )
+                self._evidence_logger = EvidenceLogger(self.config.output_dir)
+            except Exception as e:
+                self._log(f"Warning: reliability subsystem init failed: {e}")
 
         # External tools (scanned each iteration)
         self.evolve_tools = []  # Tools specific to the evolve stage

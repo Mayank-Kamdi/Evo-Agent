@@ -727,6 +727,12 @@ def run_probe(agent, instructions: str, max_steps: int = 50, scope: str = "meta_
                 )
             except Exception:
                 pass
+            kg = getattr(agent, "_knowledge_graph", None)
+            if kg is not None and (kg.nodes or kg.meta.get("refuted_patterns")):
+                try:
+                    kg.save()
+                except Exception:
+                    pass
 
         # Restore the agent's pre-probe working-tree edits. `reset --hard` above
         # reconciled the git-tracked set (undoing the probe's commits/checkouts,

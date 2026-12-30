@@ -495,3 +495,9 @@ def _restore_head(agent, target, accept):
             )
     except Exception:
         pass
+    kg = getattr(agent, "_knowledge_graph", None)
+    if kg is not None:
+        try:
+            kg.save()
+        except Exception:
+            pass

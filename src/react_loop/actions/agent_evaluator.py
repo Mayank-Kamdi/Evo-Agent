@@ -313,6 +313,7 @@ class EvaluatorMixin:
                 # this is the only way to recover a non-committed version later).
                 self._persist_harness_history(current_iteration, evaluate_seq, code_hash, snapshot)
 
+                _t_eval0 = time.perf_counter()
                 reward, metrics = self.external_evaluator(
                     self.agent_instance,
                     None,  # Not pre-fetched; let HarnessLoader handle it uniformly
@@ -324,6 +325,7 @@ class EvaluatorMixin:
                     num_tasks=num_tasks,
                     task_ids=task_ids,
                 )
+                _eval_duration = time.perf_counter() - _t_eval0
 
                 # Val mode error handling
                 if reward is None and metrics.get("error"):
@@ -347,6 +349,122 @@ class EvaluatorMixin:
                     # feedback text. A harness crash (TypeError, NameError, …) is a
                     # code bug, not a strategy failure — the agent must see it.
                     exec_errors = self._extract_execution_errors(metrics) if metrics else 0
+
+                    # ── Reliability Estimation & Controller Gate ──────────────
+                    reliability_line = ""
+                    agent_inst = self.agent_instance
+                    estimator = getattr(agent_inst, "_reliability_estimator", None)
+                    controller = getattr(agent_inst, "_confidence_controller", None)
+                    ev_logger = getattr(agent_inst, "_evidence_logger", None)
+                    cfg = getattr(agent_inst, "config", None)
+                    if (
+                        estimator is not None
+                        and controller is not None
+                        and getattr(cfg, "reliability_enabled", True)
+                    ):
+                        disk_hash = self._compute_code_hash()
+                        evidence, rel_res = estimator.evaluate_metrics(
+                            metrics=metrics,
+                            code_hash=code_hash,
+                            disk_code_hash=disk_hash,
+                            iteration=current_iteration,
+                            evaluate_seq=evaluate_seq,
+                            eval_mode=eval_mode,
+                            duration_sec=_eval_duration,
+                        )
+                        policy = controller.decide(rel_res, evidence, retry_count=0)
+
+                        # Adaptive Multi-Seed Verification when REQUEST_MORE_EVIDENCE triggers
+                        if (
+                            policy.decision.value == "REQUEST_MORE_EVIDENCE"
+                            and getattr(cfg, "adaptive_rollout_enabled", True)
+                            and not is_debug
+                            and eval_mode == "dev"
+                            and exec_errors == 0
+                        ):
+                            _shared_ids = list(evidence.task_rewards.keys())
+                            if _shared_ids:
+                                extra_t0 = time.perf_counter()
+                                _extra_r, _extra_m = self.external_evaluator(
+                                    self.agent_instance,
+                                    None,
+                                    test_cases,
+                                    func_names,
+                                    evaluate_seq=evaluate_seq,
+                                    iteration=current_iteration,
+                                    eval_mode=eval_mode,
+                                    task_ids=_shared_ids,
+                                )
+                                _eval_duration += time.perf_counter() - extra_t0
+                                if isinstance(_extra_m, dict):
+                                    # Merge extra episode observations into task_results
+                                    extra_by_id = {
+                                        tr.get("task_id"): tr
+                                        for tr in _extra_m.get("task_results", [])
+                                        if isinstance(tr, dict)
+                                    }
+                                    for tr in metrics.get("task_results", []):
+                                        if not isinstance(tr, dict):
+                                            continue
+                                        tid = tr.get("task_id")
+                                        ex = extra_by_id.get(tid)
+                                        if ex and isinstance(tr.get("metadata"), dict) and isinstance(ex.get("metadata"), dict):
+                                            p1 = tr["metadata"].get("episode_progressions")
+                                            p2 = ex["metadata"].get("episode_progressions")
+                                            if isinstance(p1, list) and isinstance(p2, list):
+                                                combined_eps = p1 + p2
+                                                tr["metadata"]["episode_progressions"] = combined_eps
+                                                tr["metadata"]["num_episodes"] = len(combined_eps)
+                                    evidence, rel_res = estimator.evaluate_metrics(
+                                        metrics=metrics,
+                                        code_hash=code_hash,
+                                        disk_code_hash=self._compute_code_hash(),
+                                        iteration=current_iteration,
+                                        evaluate_seq=evaluate_seq,
+                                        eval_mode=eval_mode,
+                                        duration_sec=_eval_duration,
+                                    )
+                                    policy = controller.decide(rel_res, evidence, retry_count=1)
+                                    if ev_logger is not None:
+                                        ev_logger.log_event("adaptive_resampling", {
+                                            "iteration": current_iteration,
+                                            "evaluate_seq": evaluate_seq,
+                                            "code_hash": code_hash[:12],
+                                            "new_reliability_score": rel_res.reliability_score,
+                                            "new_decision": policy.decision.value,
+                                        })
+
+                        if isinstance(metrics, dict):
+                            metrics["reliability"] = rel_res.to_dict()
+                            metrics["controller_policy"] = policy.to_dict()
+                        if self.state is not None:
+                            self.state.last_reliability_result = rel_res.to_dict()
+                            self.state.last_controller_decision = policy.decision.value
+                            if not is_debug and code_hash:
+                                self.state.store_hash_metrics(code_hash, metrics)
+
+                        if ev_logger is not None:
+                            ev_logger.log_event("reliability_check", {
+                                "iteration": current_iteration,
+                                "evaluate_seq": evaluate_seq,
+                                "eval_mode": eval_mode,
+                                "code_hash": code_hash[:12],
+                                **rel_res.to_dict(),
+                            })
+                            ev_logger.log_event("controller_decision", {
+                                "iteration": current_iteration,
+                                "evaluate_seq": evaluate_seq,
+                                "code_hash": code_hash[:12],
+                                **policy.to_dict(),
+                            })
+
+                        reliability_line = (
+                            f"\n[Reliability] R(E)={rel_res.reliability_score:.3f} "
+                            f"(completeness={rel_res.completeness:.2f}, "
+                            f"consistency={rel_res.consistency:.2f}, "
+                            f"hash_verified={rel_res.hash_verified}) | "
+                            f"Controller: {policy.decision.value}"
+                        )
 
                     # Record evaluation snapshot for code-reward alignment.
                     # The 4th element is the execution-error count for this
@@ -391,7 +509,7 @@ class EvaluatorMixin:
                         debug_prefix = "[DEBUG EVALUATE - reward NOT tracked] " if is_debug else ""
                         return (
                             f"{debug_prefix}Validation Evaluation (reward-only): {val_str}\n"
-                            f"[code_hash: {ch_short}]"
+                            f"[code_hash: {ch_short}]{reliability_line}"
                         )
 
                     # Dev mode: detailed feedback
@@ -415,6 +533,8 @@ class EvaluatorMixin:
                     else:
                         reward_feedback = f"Evaluation: reward={reward:.4f}{reward_tag}"
 
+                    if reliability_line:
+                        reward_feedback += reliability_line
                     reward_feedback += pool_hint
 
                     # Dynamic-sampling reminder: dev re-samples tasks each call, so

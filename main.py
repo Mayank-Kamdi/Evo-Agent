@@ -101,6 +101,7 @@ def build_agent_config(cfg: dict) -> GodelAgentConfig:
     init = cfg.get('init', {})
     out = cfg.get('output', {})
     meta = cfg.get('meta_evolve', {})
+    rel = cfg.get('reliability', {})
 
     return GodelAgentConfig(
         # LLM
@@ -172,6 +173,16 @@ def build_agent_config(cfg: dict) -> GodelAgentConfig:
         meta_evolve_kg_enabled=bool(meta.get('kg_enabled', True)),
         meta_evolve_kg_max_nodes=int(meta.get('kg_max_nodes', 100)),
         meta_evolve_kg_concurrency=int(meta.get('kg_concurrency', 2)),
+        # Reliability & regression gate
+        reliability_enabled=bool(rel.get('enabled', True)),
+        reliability_threshold=float(rel.get('reliability_threshold', 0.70)),
+        reliability_defer_threshold=float(rel.get('defer_threshold', 0.45)),
+        reliability_completeness_threshold=float(rel.get('completeness_threshold', 0.95)),
+        reliability_variance_threshold=float(rel.get('variance_threshold', 0.12)),
+        adaptive_rollout_enabled=bool(rel.get('adaptive_rollout_enabled', True)),
+        regression_gate_enabled=bool(rel.get('regression_gate_enabled', True)),
+        regression_tolerance=float(rel.get('regression_tolerance', 0.05)),
+        regression_min_improvement=float(rel.get('regression_min_improvement', 0.0)),
     )
 
 

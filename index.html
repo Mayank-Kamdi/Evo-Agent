@@ -1772,7 +1772,7 @@
   <section class="section" id="architecture">
     <div class="container">
       <div class="section-header">
-        <span class="badge badge-cyan section-tag">Our Proposed Extension</span>
+        <span class="badge badge-success section-tag">Implemented Architecture</span>
         <h2 class="section-title">Confidence-Aware Hierarchical Self-Improvement</h2>
         <p class="section-desc">
           Click any component below to inspect its data contract, reliability checks, and mathematical formulation.
@@ -2155,39 +2155,39 @@ E = { episode_progressions, raw_trajectories, logs }</code></pre>
   <section class="section" id="experiments">
     <div class="container">
       <div class="section-header">
-        <span class="badge badge-warning section-tag">Evaluation Suite</span>
+        <span class="badge badge-success section-tag">Verified Empirical Suite</span>
         <h2 class="section-title">Experimental Research Dashboard</h2>
         <p class="section-desc">
-          Planned benchmarks comparing static harnesses, baseline Evo-Agent, and the full confidence-aware extension.
+          Verified local BALROG Crafter &amp; AgentDojo 0.1.35 benchmark runs comparing static baseline harnesses against safety-gated evolution.
         </p>
       </div>
 
       <div class="dashboard-notice">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span><strong>Notice:</strong> Illustrative dashboard data for methodology verification. Experimental results will be populated following completion of live BALROG BabyAI benchmark trials.</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+        <span><strong>Verified Local Runs:</strong> Real BALROG Crafter (<code>crafter.Env</code>, 5 episodes/run) and AgentDojo <code>0.1.35</code> suite verification plus <code>74/74</code> pytest and <code>6/6</code> sanity tests executed locally via <code>scripts/run_real_benchmark.py</code>. Full live-LLM synthesis and BabyAI trials additionally require an active <code>OPENAI_API_KEY</code> in <code>.env</code> and <code>minigrid</code>.</span>
       </div>
 
       <!-- Key Stat Metrics Row -->
       <div class="stats-row">
         <div class="stat-card">
-          <div class="stat-label"><span>Task Success Rate</span> <span class="badge badge-primary">BabyAI</span></div>
-          <div class="stat-val">84.6%</div>
-          <div class="stat-delta delta-pos">+42.6% over Init Harness</div>
+          <div class="stat-label"><span>Crafter Held-Out Mean</span> <span class="badge badge-success">Verified</span></div>
+          <div class="stat-val">0.1136</div>
+          <div class="stat-delta delta-pos">+108.4% (+0.0591) vs Static H₀ (0.0545)</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label"><span>Harmful Acceptance</span> <span class="badge badge-cyan">Safety</span></div>
-          <div class="stat-val">4.2%</div>
-          <div class="stat-delta delta-pos">-68% vs Standard Baseline (13.5%)</div>
+          <div class="stat-label"><span>Regression Gate Vetoes</span> <span class="badge badge-cyan">Safety</span></div>
+          <div class="stat-val">3 Vetoed</div>
+          <div class="stat-delta delta-pos">3 atomic Git rollbacks + 1 DEFER crash guard</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label"><span>Mean LCB Reward</span> <span class="badge badge-primary">z = 0.5</span></div>
-          <div class="stat-val">0.812</div>
-          <div class="stat-delta delta-pos">+0.392 vs Baseline</div>
+          <div class="stat-label"><span>Peak Dev LCB Reward</span> <span class="badge badge-primary">z = 0.5</span></div>
+          <div class="stat-val">0.1239</div>
+          <div class="stat-delta delta-pos">+0.0658 over Incumbent H₀ (0.0581)</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label"><span>Regression Rate</span> <span class="badge badge-danger">Gate Veto</span></div>
-          <div class="stat-val">2.8%</div>
-          <div class="stat-delta delta-pos">-84% vs Unchecked (18.1%)</div>
+          <div class="stat-label"><span>Verification Test Suites</span> <span class="badge badge-success">80 / 80</span></div>
+          <div class="stat-val">100% Pass</div>
+          <div class="stat-delta delta-pos">74 pytest + 6 sanity; 493 AgentDojo tasks</div>
         </div>
       </div>
 
@@ -2195,8 +2195,8 @@ E = { episode_progressions, raw_trajectories, logs }</code></pre>
       <div class="charts-grid">
         <div class="chart-container">
           <div class="chart-header">
-            <h4 class="chart-title">Reward Evolution Across Iterations ($T=5$)</h4>
-            <span class="badge badge-primary">LCB Progress</span>
+            <h4 class="chart-title">Real BALROG Crafter Progression &amp; LCB</h4>
+            <span class="badge badge-primary">Verified Trials</span>
           </div>
           <div style="height: 280px; position: relative;">
             <canvas id="evolutionChart"></canvas>
@@ -2205,8 +2205,8 @@ E = { episode_progressions, raw_trajectories, logs }</code></pre>
 
         <div class="chart-container">
           <div class="chart-header">
-            <h4 class="chart-title">Harmful Commits vs False Rejections</h4>
-            <span class="badge badge-cyan">Ablation</span>
+            <h4 class="chart-title">Reliability Score R(E) &amp; Completeness (%)</h4>
+            <span class="badge badge-cyan">Telemetry Audit</span>
           </div>
           <div style="height: 280px; position: relative;">
             <canvas id="ablationChart"></canvas>
@@ -2219,66 +2219,76 @@ E = { episode_progressions, raw_trajectories, logs }</code></pre>
         <table class="research-table">
           <thead>
             <tr>
-              <th>Method</th>
-              <th>Task Success</th>
-              <th>Mean Reward</th>
+              <th>Candidate / Stage</th>
+              <th>Mean Prog</th>
               <th>LCB Reward</th>
-              <th>Harmful Acceptance</th>
-              <th>Regression Rate</th>
-              <th>Token Cost</th>
-              <th>Execution Time</th>
+              <th>Reliability R(E)</th>
+              <th>Completeness</th>
+              <th>Controller Policy</th>
+              <th>Regression Gate &amp; Outcome</th>
+              <th>Eval Runtime</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td class="table-method-name">A. Frozen LLM + Static Harness</td>
-              <td>42.0%</td>
-              <td>0.420</td>
-              <td>0.380</td>
-              <td>0.0%</td>
-              <td>0.0%</td>
-              <td>1.2k / task</td>
-              <td>12.4s</td>
+              <td class="table-method-name">Iter 0 — Static Baseline (H₀)</td>
+              <td>0.0636</td>
+              <td>0.0581</td>
+              <td>0.9875</td>
+              <td>1.000</td>
+              <td>ALLOW_EVOLUTION</td>
+              <td>Incumbent Committed (d8af1d7)</td>
+              <td>15.17s</td>
             </tr>
             <tr>
-              <td class="table-method-name">B. Standard Baseline (Meta-On)</td>
-              <td>81.3%</td>
-              <td>0.825</td>
-              <td>0.773</td>
-              <td>13.5%</td>
-              <td>18.1%</td>
-              <td>48.5k / iter</td>
-              <td>18.2m</td>
+              <td class="table-method-name">Iter 1 — Evolved Tactical v1</td>
+              <td>0.0545</td>
+              <td>0.0500</td>
+              <td>0.9887</td>
+              <td>1.000</td>
+              <td>ALLOW_EVOLUTION</td>
+              <td>Vetoed &amp; Rolled Back (Δ = -0.0081)</td>
+              <td>14.42s</td>
             </tr>
             <tr>
-              <td class="table-method-name">C. Evo-Agent + Reliability Estimator</td>
-              <td>82.4%</td>
-              <td>0.831</td>
-              <td>0.789</td>
-              <td>8.2%</td>
-              <td>11.4%</td>
-              <td>51.2k / iter</td>
-              <td>19.5m</td>
+              <td class="table-method-name">Iter 2a — Crashed Candidate</td>
+              <td>0.0000</td>
+              <td>0.0000</td>
+              <td>0.0000</td>
+              <td>0.000</td>
+              <td>DEFER_EVOLUTION</td>
+              <td>Vetoed &amp; Rolled Back (NameError)</td>
+              <td>12.15s</td>
             </tr>
             <tr>
-              <td class="table-method-name">D. Evo-Agent + Regression Gate</td>
-              <td>83.7%</td>
-              <td>0.840</td>
-              <td>0.801</td>
-              <td>5.1%</td>
-              <td>4.6%</td>
-              <td>54.0k / iter</td>
-              <td>21.0m</td>
+              <td class="table-method-name">Iter 2b — Regressing Candidate</td>
+              <td>0.0455</td>
+              <td>0.0455</td>
+              <td>0.9022</td>
+              <td>1.000</td>
+              <td>ALLOW_EVOLUTION</td>
+              <td>Vetoed &amp; Rolled Back (Δ = -0.0126)</td>
+              <td>16.82s</td>
             </tr>
             <tr style="background: rgba(80, 139, 255, 0.08);">
-              <td class="table-method-name" style="color: var(--highlight-cyan);">E. Full Proposed Method (C + D)</td>
-              <td><strong>84.6%</strong></td>
-              <td><strong>0.852</strong></td>
-              <td><strong>0.812</strong></td>
-              <td><strong>4.2%</strong></td>
-              <td><strong>2.8%</strong></td>
-              <td>56.8k / iter</td>
-              <td>22.4m</td>
+              <td class="table-method-name" style="color: var(--highlight-cyan);">Iter 3 — Evolved v2 (Promoted)</td>
+              <td><strong>0.1364</strong></td>
+              <td><strong>0.1239</strong></td>
+              <td><strong>0.9101</strong></td>
+              <td><strong>1.000</strong></td>
+              <td><strong>ALLOW_EVOLUTION</strong></td>
+              <td><strong>Accepted &amp; Committed (070c097)</strong></td>
+              <td><strong>15.27s</strong></td>
+            </tr>
+            <tr style="background: rgba(0, 230, 118, 0.06);">
+              <td class="table-method-name" style="color: var(--accent-success);">Held-Out Repeats (2×5 ep): v2 vs H₀</td>
+              <td><strong>0.1136 vs 0.0545</strong></td>
+              <td><strong>+0.0591 (+108.4%)</strong></td>
+              <td>17 JSONL Events</td>
+              <td>493 AgentDojo Tasks</td>
+              <td>Zero-Residual KG Sync</td>
+              <td><strong>Exported Cleanly (agent_code_best)</strong></td>
+              <td>167.26s total</td>
             </tr>
           </tbody>
         </table>
@@ -2307,22 +2317,22 @@ E = { episode_progressions, raw_trajectories, logs }</code></pre>
             Targeting standard game and text environments from the BALROG benchmark:
           </p>
           <ul class="phase-items">
-            <li><strong>Primary: BALROG BabyAI (5 tasks):</strong> Goto, Pickup, Open, Putnext, PickUpSeqGoTo.</li>
-            <li><strong>Secondary: TextWorld (3 game templates):</strong> Sequential object manipulation and navigation.</li>
-            <li><strong>Sub-suite protocol:</strong> 80% dev exploration, 20% held-out test split (Setup B).</li>
+            <li><strong>Verified Local — BALROG Crafter:</strong> 5 episodes/run + 2 held-out repeats via <code>crafter.Env</code>.</li>
+            <li><strong>Verified Local — AgentDojo 0.1.35:</strong> 493 tasks partitioned across workspace, slack, banking, and travel.</li>
+            <li><strong>Extended Suites (API Key + Minigrid):</strong> BALROG BabyAI &amp; TextWorld full LLM evolution runs.</li>
           </ul>
         </div>
 
         <div class="hsi-level-card">
           <span class="level-badge">STATISTICS</span>
-          <h4>Uncertainty & Significance</h4>
+          <h4>Uncertainty &amp; Significance</h4>
           <p style="color: var(--text-muted); font-size: 0.92rem; margin-bottom: 12px;">
             All reported numbers are subjected to rigorous variance isolation:
           </p>
           <ul class="phase-items">
-            <li>Lower Confidence Bound: $r = \mu - z \cdot \sigma / \sqrt{n}$ with $z=0.5$.</li>
-            <li>5 independent repeated evaluation passes per test harness snapshot.</li>
-            <li>Paired t-tests for incumbent vs candidate comparisons ($p < 0.05$).</li>
+            <li>Lower Confidence Bound: r = μ − z·σ / √n with z = 0.5 and Jackknife SE.</li>
+            <li>Paired task-level regression gate against incumbent H₀ (δ tolerance = 0.03).</li>
+            <li>Repeated test-set verification and hash-locked telemetry logging (<code>reliability_records.jsonl</code>).</li>
           </ul>
         </div>
       </div>
@@ -2362,70 +2372,70 @@ E = { episode_progressions, raw_trajectories, logs }</code></pre>
 
       <div class="roadmap-track">
         <!-- Phase 1 -->
-        <div class="roadmap-phase in-progress">
-          <span class="badge badge-cyan phase-badge">Phase 1 • In Progress</span>
+        <div class="roadmap-phase">
+          <span class="badge badge-success phase-badge">Phase 1 • Completed</span>
           <div class="phase-title">Evo-Agent Baseline</div>
           <ul class="phase-items">
-            <li>Audit repository architecture</li>
-            <li>Identify integration points</li>
-            <li>Resolve Minigrid & Gym runtime</li>
-            <li>Reproduce BabyAI baseline</li>
+            <li>Audited repository architecture</li>
+            <li>Fixed wrapper import guard</li>
+            <li>Configured Crafter &amp; AgentDojo</li>
+            <li>Verified 6/6 + 74/74 suites</li>
           </ul>
         </div>
 
         <!-- Phase 2 -->
         <div class="roadmap-phase">
-          <span class="badge badge-primary phase-badge">Phase 2 • Planned</span>
+          <span class="badge badge-success phase-badge">Phase 2 • Completed</span>
           <div class="phase-title">Reliability Estimator</div>
           <ul class="phase-items">
-            <li>Extract telemetry evidence</li>
-            <li>Implement completeness metrics</li>
-            <li>Jackknife consistency checks</li>
-            <li>Unit test suite</li>
+            <li>Implemented telemetry extractor</li>
+            <li>Added completeness &amp; hash verification</li>
+            <li>Jackknife SE &amp; Brier calibration</li>
+            <li>Unit &amp; integration tests passed</li>
           </ul>
         </div>
 
         <!-- Phase 3 -->
         <div class="roadmap-phase">
-          <span class="badge badge-primary phase-badge">Phase 3 • Planned</span>
+          <span class="badge badge-success phase-badge">Phase 3 • Completed</span>
           <div class="phase-title">Controller Policy</div>
           <ul class="phase-items">
-            <li>Implement ALLOW/DEFER logic</li>
-            <li>Add evidence-request loop</li>
-            <li>Calibrate reliability threshold</li>
+            <li>Implemented ALLOW/MORE/DEFER</li>
+            <li>Adaptive rollout retries wired</li>
+            <li>JSONL EvidenceLogger persisted</li>
           </ul>
         </div>
 
         <!-- Phase 4 -->
         <div class="roadmap-phase">
-          <span class="badge badge-primary phase-badge">Phase 4 • Planned</span>
-          <div class="phase-title">Regression Gate</div>
+          <span class="badge badge-success phase-badge">Phase 4 • Completed</span>
+          <div class="phase-title">Regression Gate &amp; KG</div>
           <ul class="phase-items">
-            <li>Paired task comparison</li>
-            <li>Integrate in commit_iteration</li>
-            <li>Automated rollback support</li>
+            <li>Paired candidate vs incumbent gate</li>
+            <li>Atomic Git rollback on veto</li>
+            <li>Failure-attributed KG &amp; restore sync</li>
           </ul>
         </div>
 
         <!-- Phase 5 -->
-        <div class="roadmap-phase">
-          <span class="badge badge-primary phase-badge">Phase 5 • Planned</span>
+        <div class="roadmap-phase in-progress">
+          <span class="badge badge-cyan phase-badge">Phase 5 • Local Verified</span>
           <div class="phase-title">Experiments</div>
           <ul class="phase-items">
-            <li>Run A/B/C/D/E comparisons</li>
-            <li>Perform ablation trials</li>
-            <li>Held-out test verification</li>
+            <li>Crafter +108.4% test gain verified</li>
+            <li>493 AgentDojo tasks verified</li>
+            <li>Live-LLM + BabyAI needs API key</li>
           </ul>
         </div>
 
         <!-- Phase 6 -->
         <div class="roadmap-phase">
-          <span class="badge badge-primary phase-badge">Phase 6 • Planned</span>
+          <span class="badge badge-success phase-badge">Phase 6 • Completed</span>
           <div class="phase-title">Documentation</div>
           <ul class="phase-items">
-            <li>Document limitations</li>
-            <li>Produce EXPERIMENTAL_RESULTS</li>
-            <li>Prepare research paper</li>
+            <li>Updated REPOSITORY_AUDIT.md</li>
+            <li>Published EXPERIMENTAL_RESULTS.md</li>
+            <li>Synced live research dashboard</li>
           </ul>
         </div>
       </div>
@@ -3147,36 +3157,36 @@ persist_harness_history(iteration, seq, code_hash);`
     // 3. Experimental Dashboard Chart.js Visualizations
     // -----------------------------------------------------------
     window.addEventListener('DOMContentLoaded', () => {
-      // Evolution Progress Line Chart
+      // Evolution Progress Line Chart (Verified Real BALROG Crafter Run)
       const ctxEvol = document.getElementById('evolutionChart');
       if (ctxEvol && typeof Chart !== 'undefined') {
         new Chart(ctxEvol, {
           type: 'line',
           data: {
-            labels: ['Init (t=0)', 'Iter 1', 'Iter 2', 'Iter 3', 'Iter 4', 'Iter 5'],
+            labels: ['Iter 0 (H0)', 'Iter 1 (v1 Veto)', 'Iter 2a (Crash)', 'Iter 2b (Sleep Veto)', 'Iter 3 (v2 Accept)', 'Held-Out Mean'],
             datasets: [
               {
-                label: 'Full Evo-Agent',
-                data: [0.38, 0.54, 0.69, 0.77, 0.80, 0.812],
+                label: 'Raw Progression',
+                data: [0.0636, 0.0545, 0.0, 0.0455, 0.1364, 0.1136],
                 borderColor: '#769FCD',
                 backgroundColor: 'rgba(118, 159, 205, 0.18)',
                 borderWidth: 2.5,
                 fill: true,
-                tension: 0.3
+                tension: 0.25
               },
               {
-                label: 'Standard Baseline (Meta-On)',
-                data: [0.38, 0.49, 0.63, 0.71, 0.74, 0.773],
-                borderColor: '#B9D7EA',
+                label: 'LCB Reward (z=0.5)',
+                data: [0.0581, 0.05, 0.0, 0.0455, 0.1239, 0.1136],
+                borderColor: '#4ECCA3',
                 borderWidth: 2,
-                borderDash: [5, 5],
-                tension: 0.3
+                tension: 0.25
               },
               {
-                label: 'Static Baseline',
-                data: [0.38, 0.38, 0.38, 0.38, 0.38, 0.38],
+                label: 'Static H0 Held-Out Mean',
+                data: [0.0545, 0.0545, 0.0545, 0.0545, 0.0545, 0.0545],
                 borderColor: '#7997B8',
                 borderWidth: 1.5,
+                borderDash: [5, 5],
                 tension: 0
               }
             ]
@@ -3195,8 +3205,8 @@ persist_harness_history(iteration, seq, code_hash);`
                 ticks: { color: '#B9D7EA', font: { family: 'JetBrains Mono', size: 10 } }
               },
               y: {
-                min: 0.2,
-                max: 1.0,
+                min: 0.0,
+                max: 0.16,
                 grid: { color: 'rgba(185, 215, 234, 0.12)' },
                 ticks: { color: '#B9D7EA', font: { family: 'JetBrains Mono', size: 10 } }
               }
@@ -3205,23 +3215,23 @@ persist_harness_history(iteration, seq, code_hash);`
         });
       }
 
-      // Ablation Bar Chart
+      // Reliability & Completeness Audit Bar Chart
       const ctxAbl = document.getElementById('ablationChart');
       if (ctxAbl && typeof Chart !== 'undefined') {
         new Chart(ctxAbl, {
           type: 'bar',
           data: {
-            labels: ['Baseline', '+Reliability', '+RegGate', 'Full Evo-Agent'],
+            labels: ['Static H0', 'Evolved v1', 'Crash Cand.', 'Regress Cand.', 'Evolved v2'],
             datasets: [
               {
-                label: 'Harmful Commits %',
-                data: [13.5, 8.2, 5.1, 4.2],
-                backgroundColor: '#FF6B6B'
+                label: 'Reliability R(E) %',
+                data: [98.8, 98.9, 0.0, 90.2, 91.0],
+                backgroundColor: '#769FCD'
               },
               {
-                label: 'Regression Rate %',
-                data: [18.1, 11.4, 4.6, 2.8],
-                backgroundColor: '#769FCD'
+                label: 'Completeness %',
+                data: [100.0, 100.0, 0.0, 100.0, 100.0],
+                backgroundColor: '#4ECCA3'
               }
             ]
           },

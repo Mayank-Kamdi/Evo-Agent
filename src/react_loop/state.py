@@ -313,6 +313,9 @@ class AgentState:
     # Evaluation metrics (detailed benchmark results from external_evaluator)
     iteration_metrics: List[Dict[str, Any]] = field(default_factory=list)  # All metrics within this iteration
     last_evaluation_metrics: Optional[Dict[str, Any]] = None  # Latest evaluation metrics
+    eval_metrics_by_hash: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # code_hash -> compact metrics
+    last_reliability_result: Optional[Dict[str, Any]] = None  # Latest R(E) dict
+    last_controller_decision: str = ""  # Latest ControllerDecision value
 
     # g - Goal (provided by user)
     goal: str = ""
@@ -443,6 +446,32 @@ class AgentState:
         self.last_evaluation_metrics = metrics
         self.iteration_metrics.append(metrics)
 
+    def store_hash_metrics(self, code_hash: str, metrics: Optional[Dict[str, Any]]) -> None:
+        """Store compact per-task evaluation metrics indexed by code_hash for regression gating."""
+        if not code_hash or not isinstance(metrics, dict):
+            return
+        compact_tasks = []
+        for r in metrics.get("task_results", []):
+            if not isinstance(r, dict):
+                continue
+            meta = r.get("metadata") if isinstance(r.get("metadata"), dict) else {}
+            compact_meta = {
+                k: v for k, v in meta.items()
+                if k != "api_messages"
+            }
+            compact_tasks.append({
+                "task_id": r.get("task_id"),
+                "success": bool(r.get("success", False)),
+                "metadata": compact_meta,
+            })
+        self.eval_metrics_by_hash[code_hash] = {
+            "reward": metrics.get("reward"),
+            "execution_errors": metrics.get("execution_errors", 0),
+            "total_tasks": metrics.get("total_tasks", len(compact_tasks)),
+            "task_results": compact_tasks,
+            "reliability": metrics.get("reliability"),
+        }
+
     def get_scalar_reward(self) -> float:
         """Extract a scalar value from reward for comparison/tracking."""
         return reward_to_scalar(self.reward)
@@ -475,6 +504,8 @@ class AgentState:
             "max_steps_reached": self.max_steps_reached,
             "commit_picks": self.commit_picks,
             "pool_commits": self.pool_commits,
+            "last_reliability_result": self.last_reliability_result,
+            "last_controller_decision": self.last_controller_decision,
         }
 
     @classmethod
@@ -508,6 +539,8 @@ class AgentState:
             max_steps_reached=data.get("max_steps_reached", False),
             commit_picks=data.get("commit_picks", []),
             pool_commits=data.get("pool_commits", []),
+            last_reliability_result=data.get("last_reliability_result"),
+            last_controller_decision=data.get("last_controller_decision", ""),
         )
 
 

@@ -186,7 +186,7 @@ The top-level execution lifecycle in `main.py` proceeds as follows:
 
 ---
 
-## 4. Proposed Integration Architecture for Research Extensions
+## 4. Implemented Integration Architecture for Research Extensions
 
 ```
                                   EVALUATION RESULTS
@@ -198,7 +198,7 @@ The top-level execution lifecycle in `main.py` proceeds as follows:
                          │   (src/react_loop/reliability/) │
                          └─────────────────────────────────┘
                                           │
-                     Reliability Metrics  │ (Completeness, Variance, Hash Integrity)
+                     Reliability Metrics  │ (Completeness, Jackknife SE, Hash Integrity, Brier)
                                           ▼
                          ┌─────────────────────────────────┐
                          │   Confidence-Aware              │
@@ -218,17 +218,18 @@ The top-level execution lifecycle in `main.py` proceeds as follows:
                                           ▼
                          ┌─────────────────────────────────┐
                          │   commit_iteration()            │
-                         │   (Git Tracker & Knowledge      │
-                         │    Graph Persistence)           │
+                         │   (Git Rollback, KG Attribution │
+                         │    & Evidence JSONL Persistence)│
                          └─────────────────────────────────┘
 ```
 
-### Proposed Modules
-1. `src/react_loop/reliability/models.py`: Data models (`ReliabilityEvidence`, `ReliabilityResult`, `RegressionResult`).
-2. `src/react_loop/reliability/estimator.py`: Statistical evidence completeness and consistency estimation.
-3. `src/react_loop/reliability/controller.py`: Decision policy controlling feedback sufficiency.
-4. `src/react_loop/reliability/regression_gate.py`: Paired evaluation comparing candidate harness against incumbent on identical task conditions.
-5. `src/react_loop/reliability/logger.py`: Structured JSONL evidence logging.
+### Implemented Modules & Integrations
+1. `src/react_loop/reliability/models.py`: Data models (`ReliabilityEvidence`, `ReliabilityResult`, `ControllerDecision`, `ControllerPolicyResult`, `RegressionResult`).
+2. `src/react_loop/reliability/estimator.py`: Statistical evidence completeness, jackknife consistency estimation, code-hash integrity verification, and historical Brier calibration.
+3. `src/react_loop/reliability/controller.py`: Tri-state decision policy (`ALLOW_EVOLUTION`, `REQUEST_MORE_EVIDENCE`, `DEFER_EVOLUTION`) controlling feedback sufficiency and adaptive rollout scheduling.
+4. `src/react_loop/reliability/regression_gate.py`: Paired evaluation comparing candidate harness against incumbent on identical task conditions with automatic rollback triggering.
+5. `src/react_loop/reliability/logger.py`: Structured JSONL evidence logging (`reliability_records.jsonl`).
+6. `src/react_loop/knowledge_graph.py`: Failure-attributed knowledge graph (`FAILURE_CATEGORIES`, `classify_failure_attribution`, `record_negative_feedback`, `query_refuted`, `render_negative_feedback_for_prompt`) integrated into `agent.py`, `actions/agent_evaluator.py`, `evolve.py`, `evolution_prompt.py`, `submit_best.py`, `seed_selection.py`, `probe_agent.py`, `main.py`, and `config.yaml`.
 
 ---
 
@@ -243,8 +244,8 @@ The top-level execution lifecycle in `main.py` proceeds as follows:
 
 ---
 
-## 6. Audit Conclusion & Baseline Status
-* The core framework is intact: `run_tests.py` (6/6) and `pytest src/react_loop/tests` (61/61) are 100% passing.
-* Integration points are verified against source code without ambiguity.
-* Prerequisites for BabyAI benchmark execution identified (Minigrid package requirement and live LLM endpoint configuration in `.env`).
+## 6. Audit Conclusion & Implementation Status
+* All planned Evo-Agent research extensions (`src/react_loop/reliability/` and failure-attributed Knowledge Graph extensions) are implemented and integrated into the evolution loop.
+* Verified test suites after final edits: `run_tests.py` (**6/6 PASS**) and `pytest src/react_loop/tests -v` (**74/74 PASSED**, including 13 dedicated reliability/regression/KG tests).
+* End-to-end real BALROG Crafter & AgentDojo `0.1.35` verification passed via `scripts/run_real_benchmark.py` (see [`research/EXPERIMENTAL_RESULTS.md`](./EXPERIMENTAL_RESULTS.md)); full LLM-backed runs and BabyAI trials additionally require a live `OPENAI_API_KEY` in `.env` and installing `minigrid`.
 

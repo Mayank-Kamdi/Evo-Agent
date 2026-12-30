@@ -40,6 +40,17 @@ meta_evolve:
   seed_eval_enabled: false
   seed_eval_max_calls: 1
 
+reliability:
+  enabled: true
+  reliability_threshold: 0.70
+  defer_threshold: 0.45
+  completeness_threshold: 0.95
+  variance_threshold: 0.12
+  adaptive_rollout_enabled: true
+  regression_gate_enabled: true
+  regression_tolerance: 0.05
+  regression_min_improvement: 0.0
+
 output:
   directory: "./evolution_results/balrog"
   verbose: true

@@ -53,6 +53,17 @@ Leaderboard numbers (retrieved 2026-08-03) reported as % Progress [Paglieri et a
 
 Init Harness is sliced from three full-BabaIsAI no-think baseline runs (mean ± std across runs). Best Dev is the highest dev reward in the selected meta-on run. Test rewards are reported as mean ± across-task std of per-task progressions.
 
+### Verified Local Evo-Agent Extensions & Benchmark Execution
+
+In addition to the upstream HSI baselines above, Evo-Agent implements the `src/react_loop/reliability/` verification stack (`FeedbackReliabilityEstimator`, `ConfidenceAwareController`, `RegressionValidationGate`, `EvidenceLogger`) and failure-attributed Knowledge Graph extensions (`FAILURE_CATEGORIES`, `classify_failure_attribution`, `record_negative_feedback`, `query_refuted`).
+
+- **Test Suites:** `run_tests.py` (**6/6 PASS**), `pytest src/react_loop/tests -v` (**74/74 PASSED**, including 13 reliability/regression/KG rollback tests).
+- **Real BALROG Crafter End-to-End Pipeline (`scripts/run_real_benchmark.py`):**
+  - Evolved v2 (`070c0970a683`) vs Static Baseline across `2` held-out test repeats (`5` episodes each): **`0.1136` vs `0.0545`** (`+0.0591` absolute / `+108.4%` relative improvement).
+  - Safety gating: **1** crash deferred (`R(E)=0.000`, `DEFER_EVOLUTION`), **3** non-improving/crashing candidates vetoed by `RegressionValidationGate` with automatic Git rollback, and **3** refuted patterns persisted in `knowledge_graph.json`.
+- **AgentDojo `0.1.35` Real Suite Verification:** `493` real tasks loaded and split cleanly across `workspace` (`280`), `slack` (`66`), `banking` (`75`), and `travel` (`72`).
+- See [research/EXPERIMENTAL_RESULTS.md](research/EXPERIMENTAL_RESULTS.md) and [research/REPOSITORY_AUDIT.md](research/REPOSITORY_AUDIT.md) for complete logs and scope prerequisites (`minigrid` for BabyAI and live `OPENAI_API_KEY` for full LLM evolution).
+
 ## Pipeline
 
 Five stages structure the loop. The first three operate on the task harness $H$. The fourth rewrites the evolver strategy $\Sigma$ under `evolution/`. The fifth terminates the run by selecting the version for held-out test evaluation.
@@ -75,10 +86,13 @@ Two memory channels carry context across the iteration: `plan.md` (ephemeral, ro
 ## Repository Layout
 
 ```
-hsi/
+Evo-Agent/
 ├── src/
-│   ├── react_loop/          # HSI core: GodelAgent, EvolveHelper, MetaEvolveHelper, ArchiveManager
-│   └── benchmark/           # BALROG evaluator (with agentdojo, terminal_bench as extension examples)
+│   ├── react_loop/          # Evo-Agent core: GodelAgent, EvolveHelper, MetaEvolveHelper, ArchiveManager
+│   │   ├── reliability/     # Estimator, Controller, RegressionValidationGate, EvidenceLogger, models
+│   │   ├── knowledge_graph.py # Evolution Knowledge Graph with causal failure attribution
+│   │   └── tests/           # Unit & integration test suite (74 pytest cases)
+│   └── benchmark/           # BALROG & AgentDojo evaluators
 ├── godel_harness_init/      # Frozen task-harness templates (one per BALROG env)
 │   ├── balrog/              # Multi-env combined
 │   ├── balrog_babyai/       # Per-env templates
@@ -89,11 +103,14 @@ hsi/
 │   └── balrog_babaisai/
 ├── godel_evolution_init/    # Frozen meta-evolver anchor (select_seed/select_commit/select_best + strategies/)
 ├── benchmark_config_goal/   # Per-suite config.yaml + goal.md
+├── research/                # REPOSITORY_AUDIT.md, EXPERIMENTAL_RESULTS.md
 ├── scripts/
 │   ├── download_balrog_data.py
-│   └── eval_harness_snapshot.py
+│   ├── eval_harness_snapshot.py
+│   └── run_real_benchmark.py # Real BALROG Crafter & AgentDojo end-to-end verification
+├── run_tests.py             # Core 6-part sanity test suite
 ├── main.py                  # Entry point
-├── config.yaml              # Default config (BabyAI Setup A)
+├── config.yaml              # Default config (suite, evolution, meta_evolve, reliability)
 └── requirements.txt
 ```
 
@@ -118,7 +135,15 @@ OPENAI_API_BASE=https://api.deepseek.com   # for DeepSeek-V4-Flash
 
 ## Quick Start
 
-Run the default config (BabyAI, Setup A, meta-on, $T=5$ iterations, 80 react() steps per iteration):
+Verify core modules, reliability safety gates, and real Crafter / AgentDojo suites locally:
+
+```bash
+python run_tests.py
+python -m pytest src/react_loop/tests -v
+python scripts/run_real_benchmark.py
+```
+
+Run the default config (meta-on, $T=5$ iterations, 80 `react()` steps per iteration with a valid API key in `.env`):
 
 ```bash
 python main.py
@@ -152,6 +177,7 @@ python main.py --resume evolution_results/balrog_babyai/run_<timestamp>
 - `harness` — `thinking_enabled: false` (task-time thinking is OFF by design), `temperature: 0.0`
 - `init` — paths to harness and evolution init templates
 - `meta_evolve` — `enabled`, `max_steps: 50`, `archive_strategy: "greedy"`, `inject_seed_hypothesis: true`, `seed_eval_enabled: true`, `evolvable_commit_strategy: true`, `submit_best_enabled: true`, `submit_best_max_steps: 80`
+- `reliability` — `enabled`, `threshold: 0.70`, `regression_gate_enabled: true`, `regression_tolerance: 0.03`, `adaptive_rollout_enabled: true`, `max_adaptive_retries: 2`, `adaptive_extra_episodes: 3`
 - `benchmark` — `type: balrog`, `suite`, `dev_ratio` (1.0 for Setup A, 0.8 for Setup B), `val_ratio`, `dynamic_sample`, `test_repeats: 3`
 
 The reward is the stochastic lower-confidence bound $r = \mu - z \cdot \sigma / \sqrt{n}$ with $z = 0.5$, computed per task across episodes then averaged across tasks.
@@ -165,12 +191,14 @@ evolution_results/<suite>/run_<timestamp>/
 ├── repo/                       # Git-tracked evolution history
 │   ├── harness.py              # Evolved harness
 │   ├── prompts.py, hooks.py, context.py
+│   ├── knowledge_graph.json    # Failure-attributed lineage & refuted patterns
 │   ├── evolution/              # Evolver strategy Σ (meta-editable)
 │   │   ├── select_seed.py, select_commit.py
 │   │   └── strategies/
 │   └── .evolution/             # Persistent context (summaries, message history)
 ├── agent_code_best_<ts>/       # Exported deployed harness
 ├── evolution_graph.html        # Visualized cumulative graph $\mathcal{G}_T$
+├── reliability_records.jsonl   # Structured telemetry, controller & gate decisions
 ├── evolution_metadata.json
 ├── final_results.json
 ├── test_repeat_results.json
